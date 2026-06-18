@@ -148,3 +148,38 @@ def test_custom_model_separable():
 
     assert not model_c().separable
     assert np.all(separability_matrix(model_c()) == [True, True])
+
+
+def test_nested_compound_separability_matrix():
+    """Regression test for issue #12907.
+
+    A nested CompoundModel combined with '&' must produce the same
+    separability matrix as the flat equivalent.
+    """
+    cm = models.Linear1D(10) & models.Linear1D(5)
+    flat = models.Pix2Sky_TAN() & models.Linear1D(10) & models.Linear1D(5)
+    nested = models.Pix2Sky_TAN() & cm
+
+    assert_allclose(separability_matrix(nested), separability_matrix(flat))
+
+
+def test_deeply_nested_compound_separability_matrix():
+    """A deeply nested '&' tree must produce a block-diagonal matrix."""
+    left = models.Linear1D(1) & models.Linear1D(2)
+    right = models.Linear1D(3) & models.Linear1D(4)
+    nested = left & right
+    flat = (models.Linear1D(1) & models.Linear1D(2) &
+            models.Linear1D(3) & models.Linear1D(4))
+
+    assert_allclose(separability_matrix(nested), separability_matrix(flat))
+    assert_allclose(separability_matrix(nested),
+                    np.eye(4, dtype=bool))
+
+
+def test_nested_compound_on_left_of_parallel():
+    """A nested compound on the left side of '&' must stay separable."""
+    cm = models.Linear1D(1) & models.Linear1D(2)
+    nested = cm & models.Linear1D(3)
+    flat = models.Linear1D(1) & models.Linear1D(2) & models.Linear1D(3)
+
+    assert_allclose(separability_matrix(nested), separability_matrix(flat))

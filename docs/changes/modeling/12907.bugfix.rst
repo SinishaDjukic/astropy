@@ -1,0 +1,3 @@
+Fixed ``separability_matrix`` for nested ``CompoundModel`` instances combined
+with the parallel (``&``) operator, so that internal separability structure is
+preserved instead of treating all nested outputs as coupled.
