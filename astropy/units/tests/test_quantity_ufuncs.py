@@ -21,6 +21,45 @@ testexc = namedtuple("testexc", ["f", "q_in", "exc", "msg"])
 testwarn = namedtuple("testwarn", ["f", "q_in", "wfilter"])
 
 
+class DuckArray(np.lib.mixins.NDArrayOperatorsMixin):
+    """Minimal duck-typed array wrapping a Quantity-like ndarray.
+
+    This class is used to verify that ``Quantity.__array_ufunc__`` returns
+    ``NotImplemented`` when it cannot handle a duck-typed operand, allowing
+    NumPy's dispatch mechanism to try the reflected operator on the duck array.
+    """
+
+    def __init__(self, ndarray):
+        self.ndarray = ndarray
+
+    @property
+    def unit(self):
+        return self.ndarray.unit
+
+    def __array_ufunc__(self, function, method, *inputs, **kwargs):
+        # Use the unit of the DuckArray as the target unit and convert any
+        # Quantity input to it before delegating to the underlying array.
+        target_unit = next(
+            inp.unit for inp in inputs if isinstance(inp, DuckArray)
+        )
+        new_inputs = [
+            inp.ndarray
+            if isinstance(inp, DuckArray)
+            else inp.to(target_unit)
+            if isinstance(inp, u.Quantity)
+            else inp
+            for inp in inputs
+        ]
+        for inp in new_inputs:
+            if isinstance(inp, np.ndarray):
+                result = inp.__array_ufunc__(
+                    function, method, *new_inputs, **kwargs
+                )
+                if result is not NotImplemented:
+                    return DuckArray(result)
+        return NotImplemented
+
+
 @pytest.mark.skip
 def test_testcase(tc):
     results = tc.f(*tc.q_in)
@@ -45,6 +84,31 @@ def test_testwarn(tw):
     with warnings.catch_warnings():
         warnings.filterwarnings(tw.wfilter)
         tw.f(*tw.q_in)
+
+
+class TestArrayUfuncDuckTyping:
+    def test_quantity_left_different_units_returns_not_implemented(self):
+        # When the duck array receives the reflected operation, it can convert
+        # the Quantity to its own unit and produce a sensible result.
+        q = 1 * u.m
+        d = DuckArray(1 * u.mm)
+        result = q + d
+        assert isinstance(result, DuckArray)
+        assert result.unit == u.mm
+        assert np.allclose(result.ndarray.value, 1001)
+
+    def test_quantity_right_same_units(self):
+        d = DuckArray(1 * u.mm)
+        result = d + (1 * u.m)
+        assert isinstance(result, DuckArray)
+        assert result.unit == u.mm
+        assert np.allclose(result.ndarray.value, 1001)
+
+    def test_incompatible_units_still_raise_when_no_duck_handler(self):
+        # No other __array_ufunc__ candidate is present, so Quantity must
+        # keep raising as it did before.
+        with pytest.raises(u.UnitsError):
+            (1 * u.m) + (1 * u.s)
 
 
 class TestUfuncHelpers:

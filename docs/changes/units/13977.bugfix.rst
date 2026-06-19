@@ -1,0 +1,4 @@
+Fixed ``Quantity.__array_ufunc__`` to return ``NotImplemented`` instead of
+raising ``ValueError`` or ``UnitConversionError`` when an operand has
+incompatible units but implements ``__array_ufunc__``, allowing the other
+operand to handle the reflected operation.
